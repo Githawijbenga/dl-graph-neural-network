@@ -223,3 +223,14 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# uv
+.python-version
+pyproject.toml
+uv.lock
+src/
+
+# personal
+kevyn.ipynb
+.vscode/launch.json
+.vscode/settings.json
