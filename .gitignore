@@ -234,3 +234,6 @@ src/
 kevyn.ipynb
 .vscode/launch.json
 .vscode/settings.json
+
+# Figures exported from experiment runs
+figures/
