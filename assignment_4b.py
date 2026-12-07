@@ -249,20 +249,21 @@ def experiment(dataset, epochs=100, configs=[1e-3],
     num_features, num_classes = dataset[0].num_node_features, dataset.num_classes
     hidden_features = 32
 
-    if data_name == 'cora':
-        model = GCN(
-            input_features=num_features, 
-            hidden_features=hidden_features, 
-            output_size=num_classes,
-        )
-    else:
-        model = GraphClassifier(
-            input_features=num_features,
-            hidden_features=hidden_features,
-            output_size=1,  # single binary output
-        )
+    
     for lr in configs:
         print(f'LR: {lr}\t| Starting training...')
+        if data_name == 'cora':
+            model = GCN(
+                input_features=num_features, 
+                hidden_features=hidden_features, 
+                output_size=num_classes,
+            )
+        else:
+            model = GraphClassifier(
+                input_features=num_features,
+                hidden_features=hidden_features,
+                output_size=1,  # single binary output
+            )
         train_loss, val_accuracy, test_accuracy = train(model, dataset, epochs, 
                                                         lr, test=True, 
                                                         batch_size=batch_size, 
@@ -380,6 +381,7 @@ if __name__ == '__main__':
     
     # Question 10:
     #q10(dataset)
+
     # Question 11: TU data exploration
     #q11(dataset)
 
