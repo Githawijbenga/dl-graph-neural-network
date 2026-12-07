@@ -300,6 +300,14 @@ def optuna_search(dataset, epochs=30, n_trials=20, timeout=3600):
     print("Best validation accuracy:", study.best_value)
     print("Best params:", study.best_params)
 
+def q10(dataset):
+    # printing the data properties
+    data = dataset[0]
+    print("Train nodes: ", data.train_mask.sum().item())
+    print("Validation nodes: ", data.val_mask.sum().item())
+    print("Test nodes: ", data.test_mask.sum().item())
+    print("Total nodes: ", data.num_nodes, "\n")
+
 def q11(dataset):
         print("Number of graphs:", len(dataset), "\n")
         data = dataset[0]
@@ -370,6 +378,8 @@ if __name__ == '__main__':
     #experiment(dataset, epochs=100, configs=[9.979e-3, 9.072e-3])
     #optuna_search(dataset, epochs=10, n_trials=1000, timeout=3600)
     
+    # Question 10:
+    #q10(dataset)
     # Question 11: TU data exploration
     #q11(dataset)
 
