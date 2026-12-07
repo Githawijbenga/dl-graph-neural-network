@@ -1,4 +1,4 @@
-from torch_geometric.datasets import Planetoid
+from torch_geometric.datasets import Planetoid, TUDataset
 from torch_geometric.utils import is_undirected
 import matplotlib.pyplot as plt
 import numpy as np
@@ -121,16 +121,21 @@ def eval_model(model, data, a_hat_torch, split):
     accuracy = correct / mask.sum().item()
     return accuracy
 
-def q1_to_7(dataset):
-    # Question 1, exploring the data
-    data = dataset[0].to(device)
+def explore_graph(data):
     num_nodes, num_edges = data.num_nodes, data.num_edges
     num_features, num_classes = data.num_node_features, dataset.num_classes
     print(data)
-    print("number of nodes: ", num_nodes)
-    print("number of edges: ", num_edges)
-    print("dimension of the feature vectors: ", num_features)
-    print("number of targets: ", num_classes, "\n")
+    print("Label:", data.y)
+    print("Number of nodes:", num_nodes)
+    print("Number of edges:", num_edges)
+    print("Dimension of the feature vectors:", num_features)
+    print("Number of targets:", num_classes, "\n")
+    return num_nodes, num_edges, num_features, num_classes
+
+def q1_to_7(dataset):
+    # Question 1, exploring the data
+    data = dataset[0].to(device)
+    num_nodes, num_edges, num_features, num_classes = explore_graph(data)
 
     # Question 2, undirected data
     print(data.edge_index)
@@ -179,8 +184,9 @@ def plot_experiment(train_loss, val_accuracy, filename):
     plt.tight_layout()
     plt.savefig(filename)
 
-def experiment(dataset, epochs=100, configs=[1e-3]):
-    data = dataset[0].to(device)
+def experiment(dataset, data_name='cora', epochs=100, configs=[1e-3]):
+    data = dataset[0] if data_name == 'cora' else dataset
+    data = data.to(device)
     num_features, num_classes = data.num_node_features, dataset.num_classes
     hidden_features = 32
     model = GCN(
@@ -223,6 +229,31 @@ def optuna_search(dataset, epochs=30, n_trials=20, timeout=3600):
     print("Best validation accuracy:", study.best_value)
     print("Best params:", study.best_params)
 
+def q11(dataset):
+        print("Number of graphs:", len(dataset), "\n")
+        data = dataset[0]
+        explore_graph(data)
+
+        node_count, edge_count = [], []
+        for i in range(len(dataset)):
+            data = dataset[i]
+            node_count.append(data.num_nodes)
+            edge_count.append(data.num_edges)
+        print('Mean node count:', np.mean(node_count).round(0))
+        print('Mean edge count:', np.mean(edge_count).round(0), "\n")
+
+def train_val_test_split(dataset):
+    indices = torch.randperm(n=len(dataset))
+    val_idx = 80 * len(dataset) // 100
+    test_idx = val_idx + (len(dataset) - val_idx) // 2
+    train_indices = indices[:val_idx]
+    valid_indices = indices[val_idx:test_idx]
+    test_indices = indices[test_idx:]
+    train_dataset = dataset[train_indices]
+    valid_dataset = dataset[valid_indices]
+    test_dataset = dataset[test_indices]
+    return train_dataset, valid_dataset, test_dataset
+
 
 if __name__ == '__main__':
     device = torch.accelerator.current_accelerator().type if torch.accelerator.is_available() else 'cpu'
@@ -232,12 +263,18 @@ if __name__ == '__main__':
     )
     torch.sparse.check_sparse_tensor_invariants.disable()
 
-    dataset = Planetoid(root='data/Planetoid', name='Cora')
+    #dataset = Planetoid(root='data/Planetoid', name='Cora')  # Q1-10
+    #dataset = TUDataset(root='data/TU', name='PROTEINS', use_node_attr=True)  # Q11
 
     # Questions 1-7
     #q1_to_7(dataset)
 
     # Question 9: GCNs for semi-supervised node classification
-    #experiment(dataset, epochs=100, configs=[9.979e-3, 9.072e-3])
+    #experiment(dataset, 'cora', epochs=100, configs=[9.979e-3, 9.072e-3])
     #optuna_search(dataset, epochs=10, n_trials=1000, timeout=3600)
     
+    # Question 11: TU data exploration
+    #q11(dataset)
+
+    # Question 12: Splitting the dataset into 80% train, 10% val, 10% test
+    #train_dataset, valid_dataset, test_dataset = train_val_test_split(dataset)
