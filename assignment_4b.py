@@ -96,18 +96,29 @@ def build_adjacency(data):
     )
     return adjacency
 
-def train(model, dataset, epochs, lr, test=False, 
-          batch_size=3, data_name='cora', print_epoch=False):
+def train(
+        model, 
+        dataset, 
+        epochs, 
+        lr, 
+        test=False, 
+        batch_size=3, 
+        data_name='cora', 
+        print_epoch=False,
+        save=False,
+):
     model = model.to(device)
     
     if data_name == 'cora':
-        data = dataset[0]
+        data = dataset[0].to(device)
         a_hat = get_a_norm(data)
         a_hat_torch = to_sparse_tensor(a_hat).to(device)
     else:
-        train_dataset, val_dataset, test_dataset = train_val_test_split(dataset)
+        train_dataset, val_dataset, test_dataset = dataset
+        train_batches = create_batches(train_dataset, batch_size=batch_size)
+        val_batches = create_batches(val_dataset, batch_size=batch_size)
+        test_batches = create_batches(test_dataset, batch_size=batch_size)
         criterion = torch.nn.BCEWithLogitsLoss()
-        train_batches = create_batches(train_dataset)
 
     optimizer = torch.optim.Adam(model.parameters(), lr)
     val_accuracy = []
@@ -142,7 +153,8 @@ def train(model, dataset, epochs, lr, test=False,
             train_loss.append(np.mean(batch_losses))
 
             # Validation
-            accuracy = eval_model(model, val_dataset, 'val', data_name=data_name)
+            accuracy = eval_model(model, val_batches, 'val', 
+                                  data_name=data_name, batch_size=batch_size)
             val_accuracy.append(accuracy)
             if print_epoch and epoch % 100 == 0: 
                 print(f'Epoch {epoch}. VA: {accuracy}')
@@ -153,16 +165,25 @@ def train(model, dataset, epochs, lr, test=False,
                                    a_hat_torch=a_hat_torch, 
                                    data_name=data_name) if test else None
     else:
-        test_accuracy = eval_model(model, test_dataset, 'test',
-                                   data_name=data_name) if test else None
+        test_accuracy = eval_model(model, test_batches, 'test',
+                                   data_name=data_name, 
+                                   batch_size=batch_size) if test else None
         
     # Save the model
-    PATH = f'./models/{data_name}_e{epochs}_lr{lr}_bs{batch_size}.pt'
-    torch.save(model.state_dict(), PATH)
+    if save:
+        PATH = f'./models/{data_name}_e{epochs}_lr{lr}_bs{batch_size}.pt'
+        torch.save(model.state_dict(), PATH)
 
     return train_loss, val_accuracy, test_accuracy
 
-def eval_model(model, dataset, split, a_hat_torch=None, data_name='cora'):
+def eval_model(
+        model, 
+        dataset, 
+        split, 
+        a_hat_torch=None, 
+        data_name='cora',
+        batch_size=3,
+):
     model.eval()
     correct = 0
 
@@ -175,7 +196,7 @@ def eval_model(model, dataset, split, a_hat_torch=None, data_name='cora'):
             correct = (predictions == data.y[mask]).sum().item()
         accuracy = correct / mask.sum().item()
     else:
-        batches = create_batches(dataset)
+        batches = dataset
         batch_correct = []
         for batch in batches:
             a_hat_sub_b, x, batch_indices, labels = tuple(batch)
@@ -185,7 +206,7 @@ def eval_model(model, dataset, split, a_hat_torch=None, data_name='cora'):
                 predictions = F.sigmoid(out) > 0.5
                 correct = (predictions == labels).sum().item()
                 batch_correct.append(correct)
-        accuracy = np.sum(batch_correct) / len(dataset)
+        accuracy = np.sum(batch_correct) / (len(dataset) * batch_size)
     return accuracy
 
 def explore_graph(data):
@@ -249,21 +270,25 @@ def plot_experiment(train_loss, val_accuracy, filename):
     plt.tight_layout()
     plt.savefig(filename)
 
-def experiment(dataset, epochs=100, configs=[1e-3], 
-               data_name='cora', batch_size=3, print_epoch=False):
-    num_features, num_classes = dataset[0].num_node_features, dataset.num_classes
+def experiment(dataset, epochs=100, configs=[(1e-3, 3)], 
+               data_name='cora', print_epoch=False, save=True):
+    if data_name == 'cora':
+        num_features, num_classes = dataset[0].num_node_features, dataset.num_classes
+    else:
+        num_features, num_classes = dataset[0][0].num_node_features, dataset[0].num_classes
     hidden_features = 32
 
-    
-    for lr in configs:
-        print(f'LR: {lr}\t| Starting training...')
+    for lr, batch_size in configs:
         if data_name == 'cora':
+            print(f'LR: {lr}\t| Starting training...')
             model = GCN(
                 input_features=num_features, 
                 hidden_features=hidden_features, 
                 output_size=num_classes,
             )
         else:
+            print(f'LR: {lr}    Batch Size: {batch_size}\t| Starting training...')
+            
             model = GraphClassifier(
                 input_features=num_features,
                 hidden_features=hidden_features,
@@ -273,8 +298,10 @@ def experiment(dataset, epochs=100, configs=[1e-3],
                                                         lr, test=True, 
                                                         batch_size=batch_size, 
                                                         data_name=data_name,
-                                                        print_epoch=print_epoch)
-        plot_experiment(train_loss, val_accuracy, f'figures/{data_name}_h{hidden_features}_e{epochs}_lr{lr}.pdf')
+                                                        print_epoch=print_epoch,
+                                                        save=save)
+        plot_experiment(train_loss, val_accuracy, 
+                        f'figures/{data_name}_h{hidden_features}_e{epochs}_lr{lr}_bs{batch_size}.pdf')
 
         best_val = max(val_accuracy)
         best_epoch = val_accuracy.index(best_val) + 1   # first epoch with the highest accuracy
@@ -283,23 +310,33 @@ def experiment(dataset, epochs=100, configs=[1e-3],
         
         print('Test accuracy:', test_accuracy, "\n")
 
-def objective(trial, dataset, epochs=30):
-    lr = trial.suggest_float('lr', 1e-4, 1e-2, log=True)
-
-    data = dataset[0].to(device)
-    num_features, num_classes = data.num_node_features, dataset.num_classes
-    hidden_features = 32
-    model = GCN(
-        input_features=num_features, 
-        hidden_features=hidden_features, 
-        output_size=num_classes,
-    )
-    _, val_accuracy, _ = train(model, data, epochs, lr, test=False)
+def objective(trial, dataset, epochs=30, hidden_features=32, batch_size=3, lr=1e-3):
+    if type(dataset) == tuple:  # train, val, test
+        data_name = 'proteins'
+        batch_size = trial.suggest_categorical('batch_size', [8, 16, 32])
+        num_features, num_classes = dataset[0][0].num_node_features, dataset[0].num_classes
+        model = GraphClassifier(
+            input_features=num_features,
+            hidden_features=hidden_features,
+            output_size=1,  # single binary output
+        )
+    else:
+        data_name = 'cora'
+        lr = trial.suggest_float('lr', 1e-4, 1e-2, log=True)
+        num_features, num_classes = dataset[0].num_node_features, dataset.num_classes
+        model = GCN(
+            input_features=num_features, 
+            hidden_features=hidden_features, 
+            output_size=num_classes,
+        )
+    _, val_accuracy, _ = train(model, dataset, epochs, lr, test=False, 
+                               batch_size=batch_size, data_name=data_name, 
+                               print_epoch=False, save=False)
     best_val = max(val_accuracy)
     print("trial:", trial.number, "lr:", lr, "best val acc:", best_val)
     return best_val
 
-def optuna_search(dataset, epochs=30, n_trials=20, timeout=3600):
+def optuna_search(dataset, epochs=30, n_trials=20, timeout=3600, data_name='cora'):
     study = optuna.create_study(direction='maximize')
     study.optimize(lambda trial: objective(trial, dataset, epochs=epochs), n_trials=n_trials, timeout=timeout)
     print()
@@ -328,6 +365,7 @@ def q11(dataset):
         print('Mean edge count:', np.mean(edge_count).round(0), "\n")
 
 def train_val_test_split(dataset):
+    """Q12: Split the proteins dataset into 80% train, 10% val, 10% test."""
     indices = torch.randperm(n=len(dataset))
     val_idx = 80 * len(dataset) // 100
     test_idx = val_idx + (len(dataset) - val_idx) // 2
@@ -358,7 +396,7 @@ def prepare_graphs_batch(dataset):
 
 def create_batches(dataset, batch_size=3):
     batches = []
-    indices = torch.randperm(n=len(dataset))
+    indices = torch.arange(len(dataset))
     for i in range(0, len(dataset), batch_size):
         batch = indices[i:i + batch_size]
         a_hat_sub_b_tens, feature_tens, batch_ind_tens, label_tens = prepare_graphs_batch(dataset[batch])
@@ -375,26 +413,20 @@ if __name__ == '__main__':
     torch.manual_seed(0)
     torch.sparse.check_sparse_tensor_invariants.disable()
 
+    # Cora
     #dataset = Planetoid(root='data/Planetoid', name='Cora')  # Q1-10
-    dataset = TUDataset(root='data/TU', name='PROTEINS', use_node_attr=True).to(device)  # Q11
-
-    # Questions 1-7
     #q1_to_7(dataset)
-
-    # Question 9: GCNs for semi-supervised node classification
-    #experiment(dataset, epochs=100, configs=[9.979e-3, 9.072e-3])
-    #optuna_search(dataset, epochs=10, n_trials=1000, timeout=3600)
-    
-    # Question 10:
     #q10(dataset)
 
-    # Question 11: TU data exploration
-    #q11(dataset)
+    ### Question 9: GCNs for semi-supervised node classification
+    #experiment(dataset, epochs=100, configs=[(9.979e-3, None), (9.072e-3, None)], data_name='cora')
+    #optuna_search(dataset, epochs=10, n_trials=1000, timeout=3600, data_name='cora')
+    
+    # TU: Proteins
+    dataset = TUDataset(root='data/TU', name='PROTEINS', use_node_attr=True).to(device)
+    #q11(dataset)  # data exploration
 
-    # Question 12: Splitting the dataset into 80% train, 10% val, 10% test
-    #train_dataset, valid_dataset, test_dataset = train_val_test_split(dataset)
-
-    # Question 14-16: Graph classifier
-    experiment(dataset, epochs=5000, configs=[1e-3], 
-               data_name='proteins', batch_size=3,
-               print_epoch=False)
+    ### Question 14-16: Graph classifier
+    dataset = train_val_test_split(dataset)
+    experiment(dataset, epochs=5000, configs=[(1e-3, 32), (1e-3, 16), (1e-3, 8), (1e-3, 4)], 
+               data_name='proteins', print_epoch=False)
