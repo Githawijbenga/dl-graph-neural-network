@@ -372,6 +372,7 @@ if __name__ == '__main__':
         '\nAccelerator available:', torch.accelerator.is_available(),
         '\nDevice:', device, '\n'
     )
+    torch.manual_seed(0)
     torch.sparse.check_sparse_tensor_invariants.disable()
 
     #dataset = Planetoid(root='data/Planetoid', name='Cora')  # Q1-10
