@@ -139,7 +139,7 @@ def train(model, dataset, epochs, lr, test=False,
                 loss.backward()
                 optimizer.step()
                 batch_losses.append(loss.item())
-            train_loss = np.mean(batch_losses)
+            train_loss.append(np.mean(batch_losses))
 
             # Validation
             accuracy = eval_model(model, val_dataset, 'val', data_name=data_name)
