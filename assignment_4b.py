@@ -155,6 +155,11 @@ def train(model, dataset, epochs, lr, test=False,
     else:
         test_accuracy = eval_model(model, test_dataset, 'test',
                                    data_name=data_name) if test else None
+        
+    # Save the model
+    PATH = f'./models/{data_name}_e{epochs}_lr{lr}_bs{batch_size}.pt'
+    torch.save(model.state_dict(), PATH)
+
     return train_loss, val_accuracy, test_accuracy
 
 def eval_model(model, dataset, split, a_hat_torch=None, data_name='cora'):
@@ -391,4 +396,4 @@ if __name__ == '__main__':
     # Question 14-16: Graph classifier
     experiment(dataset, epochs=5000, configs=[1e-3], 
                data_name='proteins', batch_size=3,
-               print_epoch=True)
+               print_epoch=False)
