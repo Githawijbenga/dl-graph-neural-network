@@ -358,7 +358,7 @@ def prepare_graphs_batch(dataset):
 
 def create_batches(dataset, batch_size=3):
     batches = []
-    indices = torch.arange(len(dataset))
+    indices = torch.randperm(n=len(dataset))
     for i in range(0, len(dataset), batch_size):
         batch = indices[i:i + batch_size]
         a_hat_sub_b_tens, feature_tens, batch_ind_tens, label_tens = prepare_graphs_batch(dataset[batch])
