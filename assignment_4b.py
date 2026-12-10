@@ -1,6 +1,12 @@
 from torch_geometric.datasets import Planetoid, TUDataset
 from torch_geometric.utils import is_undirected
-from torch_scatter import scatter
+# OLD: hard dependency on torch_scatter, which has no wheel for newer torch versions
+# from torch_scatter import scatter
+# NEW: use torch_scatter if installed, otherwise PyG's built-in scatter (same call signature)
+try:
+    from torch_scatter import scatter
+except ImportError:
+    from torch_geometric.utils import scatter
 import matplotlib.pyplot as plt
 import numpy as np
 import scipy as sp
@@ -198,6 +204,7 @@ def eval_model(
     else:
         batches = dataset
         batch_correct = []
+        num_graphs = 0  # NEW: count the actual number of graphs evaluated
         for batch in batches:
             a_hat_sub_b, x, batch_indices, labels = tuple(batch)
 
@@ -206,7 +213,11 @@ def eval_model(
                 predictions = F.sigmoid(out) > 0.5
                 correct = (predictions == labels).sum().item()
                 batch_correct.append(correct)
-        accuracy = np.sum(batch_correct) / (len(dataset) * batch_size)
+                num_graphs += labels.numel()  # NEW: last batch can be smaller than batch_size
+        # OLD: assumed every batch is full, so the denominator was too large when the
+        # last batch is partial (e.g. 111 val graphs, batch size 32 -> divided by 128)
+        # accuracy = np.sum(batch_correct) / (len(dataset) * batch_size)
+        accuracy = np.sum(batch_correct) / num_graphs  # NEW: divide by true graph count
     return accuracy
 
 def explore_graph(data):
@@ -414,19 +425,19 @@ if __name__ == '__main__':
     torch.sparse.check_sparse_tensor_invariants.disable()
 
     # Cora
-    #dataset = Planetoid(root='data/Planetoid', name='Cora')  # Q1-10
-    #q1_to_7(dataset)
-    #q10(dataset)
+    dataset = Planetoid(root='data/Planetoid', name='Cora')  # Q1-10  (NEW: uncommented for Q9 rerun)
+    q1_to_7(dataset)
+    q10(dataset)
 
-    ### Question 9: GCNs for semi-supervised node classification
-    #experiment(dataset, epochs=100, configs=[(9.979e-3, None), (9.072e-3, None)], data_name='cora')
-    #optuna_search(dataset, epochs=10, n_trials=1000, timeout=3600, data_name='cora')
-    
-    # TU: Proteins
+    ### Q9: GCNs for semi-supervised node classification
+    experiment(dataset, epochs=100, configs=[(9.979e-3, None), (9.072e-3, None)], data_name='cora')  # NEW: uncommented for Q9 rerun
+    optuna_search(dataset, epochs=10, n_trials=1000, timeout=3600, data_name='cora')
+
+    # TU: Proteins  
     dataset = TUDataset(root='data/TU', name='PROTEINS', use_node_attr=True).to(device)
-    #q11(dataset)  # data exploration
+    q11(dataset)  # data exploration
 
     ### Question 14-16: Graph classifier
     dataset = train_val_test_split(dataset)
-    experiment(dataset, epochs=5000, configs=[(1e-3, 32), (1e-3, 16), (1e-3, 8), (1e-3, 4)], 
-               data_name='proteins', print_epoch=False)
+    experiment(dataset, epochs=5000, configs=[(1e-3, 890), (1e-3, 32), (1e-3, 16), (1e-3, 8), (1e-3, 4)],
+               data_name='proteins', print_epoch=False) # Both full batch & minibatch
