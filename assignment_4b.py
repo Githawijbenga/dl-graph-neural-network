@@ -333,7 +333,9 @@ def objective(trial, dataset, epochs=30, hidden_features=32, batch_size=3, lr=1e
         )
     else:
         data_name = 'cora'
-        lr = trial.suggest_float('lr', 1e-4, 1e-2, log=True)
+        # OLD: best values ended up at the upper bound (~1e-2), so the optimum may lie above it
+        # lr = trial.suggest_float('lr', 1e-4, 1e-2, log=True)
+        lr = trial.suggest_float('lr', 1e-4, 1e-1, log=True)  # NEW: extended upper bound to 1e-1
         num_features, num_classes = dataset[0].num_node_features, dataset.num_classes
         model = GCN(
             input_features=num_features, 
@@ -347,12 +349,22 @@ def objective(trial, dataset, epochs=30, hidden_features=32, batch_size=3, lr=1e
     print("trial:", trial.number, "lr:", lr, "best val acc:", best_val)
     return best_val
 
-def optuna_search(dataset, epochs=30, n_trials=20, timeout=3600, data_name='cora'):
-    study = optuna.create_study(direction='maximize')
+def optuna_search(dataset, epochs=30, n_trials=20, timeout=3600, data_name='cora', top_k=2):
+    # OLD: unseeded sampler, so every search gave different results
+    # study = optuna.create_study(direction='maximize')
+    study = optuna.create_study(direction='maximize',
+                                sampler=optuna.samplers.TPESampler(seed=0))  # NEW: reproducible search
     study.optimize(lambda trial: objective(trial, dataset, epochs=epochs), n_trials=n_trials, timeout=timeout)
     print()
     print("Best validation accuracy:", study.best_value)
     print("Best params:", study.best_params)
+
+    # NEW: return the top_k learning rates (by best validation accuracy) so experiment() can use them
+    finished = [t for t in study.trials if t.value is not None]
+    best_trials = sorted(finished, key=lambda t: t.value, reverse=True)[:top_k]
+    best_lrs = [t.params['lr'] for t in best_trials]
+    print(f"Top {top_k} learning rates:", best_lrs, "\n")
+    return best_lrs
 
 def q10(dataset):
     # printing the data properties
@@ -430,14 +442,22 @@ if __name__ == '__main__':
     q10(dataset)
 
     ### Q9: GCNs for semi-supervised node classification
-    experiment(dataset, epochs=100, configs=[(9.979e-3, None), (9.072e-3, None)], data_name='cora')  # NEW: uncommented for Q9 rerun
-    optuna_search(dataset, epochs=10, n_trials=1000, timeout=3600, data_name='cora')
+    # OLD: experiment ran with learning rates copied by hand from an earlier Optuna run
+    # (made while validation still used the test set), and Optuna came after experiment
+    # experiment(dataset, epochs=100, configs=[(9.979e-3, None), (9.072e-3, None)], data_name='cora')
+    # optuna_search(dataset, epochs=10, n_trials=1000, timeout=3600, data_name='cora')
+
+    # NEW: first search the learning rate on the validation set (100 epochs per trial, same as
+    # the final runs), then train the two best learning rates and evaluate them on the test set
+    best_lrs = optuna_search(dataset, epochs=100, n_trials=50, timeout=3600, data_name='cora')
+    experiment(dataset, epochs=100, configs=[(lr, None) for lr in best_lrs], data_name='cora')
 
     # TU: Proteins  
-    dataset = TUDataset(root='data/TU', name='PROTEINS', use_node_attr=True).to(device)
-    q11(dataset)  # data exploration
+    #dataset = TUDataset(root='data/TU', name='PROTEINS', use_node_attr=True).to(device)
+    #q11(dataset)  # data exploration
 
     ### Question 14-16: Graph classifier
-    dataset = train_val_test_split(dataset)
-    experiment(dataset, epochs=5000, configs=[(1e-3, 890), (1e-3, 32), (1e-3, 16), (1e-3, 8), (1e-3, 4)],
-               data_name='proteins', print_epoch=False) # Both full batch & minibatch
+    #torch.manual_seed(0)  # NEW: reseed so the split is the same whether or not the Cora part ran first
+    #dataset = train_val_test_split(dataset)
+    #experiment(dataset, epochs=5000, configs=[(1e-3, 890), (1e-3, 32), (1e-3, 16), (1e-3, 8), (1e-3, 4)],
+               #data_name='proteins', print_epoch=False) # Both full batch & minibatch
